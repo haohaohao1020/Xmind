@@ -264,6 +264,15 @@ class PropertiesPanel(QWidget):
         widget = QWidget()
         layout = QFormLayout(widget)
 
+        select_group = QGroupBox("选择连接")
+        select_layout = QVBoxLayout(select_group)
+
+        self.connection_list = QListWidget()
+        self.connection_list.currentRowChanged.connect(self._on_connection_selected)
+        select_layout.addWidget(self.connection_list)
+
+        layout.addRow(select_group)
+
         style_group = QGroupBox("连线样式")
         style_layout = QFormLayout(style_group)
 
@@ -321,6 +330,9 @@ class PropertiesPanel(QWidget):
 
         layout.addRow(arrow_group)
 
+        self._current_connection = None
+        self._connections = []
+
         return widget
 
     def set_node(self, node: Optional[Node]):
@@ -374,6 +386,59 @@ class PropertiesPanel(QWidget):
         self.links_list.clear()
         for link in meta.hyperlinks:
             self.links_list.addItem(link)
+
+        self._update_connection_list()
+
+        self._updating = False
+
+    def _update_connection_list(self):
+        if not self._node or not hasattr(self._node, '_document'):
+            return
+
+        doc = getattr(self._node, '_document', None)
+        if not doc:
+            return
+
+        self._connections = []
+        self.connection_list.clear()
+
+        for conn in doc.connections:
+            if conn.source == self._node or conn.target == self._node:
+                self._connections.append(conn)
+                direction = "→" if conn.source == self._node else "←"
+                other = conn.target if conn.source == self._node else conn.source
+                self.connection_list.addItem(f"{direction} {other.text}")
+
+        if self._connections:
+            self.connection_list.setCurrentRow(0)
+            self._update_connection_controls(self._connections[0])
+
+    def _on_connection_selected(self, index: int):
+        if index >= 0 and index < len(self._connections):
+            self._current_connection = self._connections[index]
+            self._update_connection_controls(self._current_connection)
+
+    def _update_connection_controls(self, conn):
+        if not conn:
+            return
+
+        self._updating = True
+        style = conn.style
+
+        idx = self.connection_style_combo.findData(style.style)
+        if idx >= 0:
+            self.connection_style_combo.setCurrentIndex(idx)
+        self._update_color_button(self.connection_color_btn, style.line_color)
+        self.connection_width_spin.setValue(style.line_width)
+        self.curvature_slider.setValue(int(style.curvature * 100))
+
+        idx = self.start_arrow_combo.findData(style.start_arrow)
+        if idx >= 0:
+            self.start_arrow_combo.setCurrentIndex(idx)
+
+        idx = self.end_arrow_combo.findData(style.end_arrow)
+        if idx >= 0:
+            self.end_arrow_combo.setCurrentIndex(idx)
 
         self._updating = False
 
@@ -621,32 +686,55 @@ class PropertiesPanel(QWidget):
                 self.node_changed.emit(self._node)
 
     def _on_connection_style_changed(self, index: int):
-        if self._updating or not self._node:
+        if self._updating or not self._current_connection:
             return
-        pass
+        style = self._current_connection.style
+        style.style = self.connection_style_combo.itemData(index)
+        self._current_connection.style = style
+        self.node_changed.emit(self._node)
 
     def _choose_connection_color(self):
-        if not self._node:
+        if not self._current_connection:
             return
-        color = QColorDialog.getColor(QColor(100, 100, 100), self, "选择连线颜色")
+        color = QColorDialog.getColor(self._current_connection.style.line_color, self, "选择连线颜色")
         if color.isValid():
+            style = self._current_connection.style
+            style.line_color = color
+            self._current_connection.style = style
             self._update_color_button(self.connection_color_btn, color)
+            self.node_changed.emit(self._node)
 
     def _on_connection_width_changed(self, value: float):
-        if self._updating or not self._node:
+        if self._updating or not self._current_connection:
             return
+        style = self._current_connection.style
+        style.line_width = value
+        self._current_connection.style = style
+        self.node_changed.emit(self._node)
 
     def _on_curvature_changed(self, value: int):
-        if self._updating or not self._node:
+        if self._updating or not self._current_connection:
             return
+        style = self._current_connection.style
+        style.curvature = value / 100.0
+        self._current_connection.style = style
+        self.node_changed.emit(self._node)
 
     def _on_start_arrow_changed(self, index: int):
-        if self._updating or not self._node:
+        if self._updating or not self._current_connection:
             return
+        style = self._current_connection.style
+        style.start_arrow = self.start_arrow_combo.itemData(index)
+        self._current_connection.style = style
+        self.node_changed.emit(self._node)
 
     def _on_end_arrow_changed(self, index: int):
-        if self._updating or not self._node:
+        if self._updating or not self._current_connection:
             return
+        style = self._current_connection.style
+        style.end_arrow = self.end_arrow_combo.itemData(index)
+        self._current_connection.style = style
+        self.node_changed.emit(self._node)
 
     def apply_style_to_selected(self, nodes: List[Node]):
         if not self._node or not nodes:

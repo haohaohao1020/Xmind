@@ -53,12 +53,15 @@ class GraphicsNodeItem(QGraphicsItem):
     def boundingRect(self) -> QRectF:
         rect = self._node.bounding_rect
         style = self._node.style
+        extra_right = 50
         if style.shadow_enabled:
             rect = rect.adjusted(
                 0, 0,
-                style.shadow_offset.x() + 5,
+                style.shadow_offset.x() + 5 + extra_right,
                 style.shadow_offset.y() + 5
             )
+        else:
+            rect = rect.adjusted(0, 0, extra_right, 0)
         return rect
 
     def shape(self) -> QPainterPath:
@@ -109,16 +112,36 @@ class GraphicsNodeItem(QGraphicsItem):
 
         painter.drawText(text_rect, Qt.AlignCenter | Qt.TextWordWrap, text)
 
+        self._draw_add_button(painter)
+
         if not self._node.is_leaf:
             self._draw_collapse_button(painter)
 
         if self._node.metadata.completed:
             self._draw_completed_marker(painter)
 
+    def _draw_add_button(self, painter: QPainter):
+        rect = self._node.bounding_rect
+        btn_size = 18
+        btn_x = rect.right() + 5
+        btn_y = rect.center().y() - btn_size / 2
+
+        painter.save()
+        painter.setBrush(QBrush(QColor(100, 180, 255)))
+        painter.setPen(QPen(QColor(70, 130, 180), 1))
+        painter.drawEllipse(btn_x, btn_y, btn_size, btn_size)
+
+        painter.setPen(QPen(QColor(255, 255, 255), 2))
+        center_x = btn_x + btn_size / 2
+        center_y = btn_y + btn_size / 2
+        painter.drawLine(center_x - 5, center_y, center_x + 5, center_y)
+        painter.drawLine(center_x, center_y - 5, center_x, center_y + 5)
+        painter.restore()
+
     def _draw_collapse_button(self, painter: QPainter):
         rect = self._node.bounding_rect
         btn_size = 16
-        btn_x = rect.right() - btn_size / 2
+        btn_x = rect.right() + btn_size + 10
         btn_y = rect.center().y() - btn_size / 2
 
         painter.save()
@@ -158,6 +181,18 @@ class GraphicsNodeItem(QGraphicsItem):
                 self._canvas.on_node_position_changed(self._node, new_pos)
         return super().itemChange(change, value)
 
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            if self._is_on_collapse_button(event.pos()):
+                self._canvas._toggle_collapse(self._node)
+                event.accept()
+                return
+            elif self._is_on_add_button(event.pos()):
+                self._canvas.add_node(self._node)
+                event.accept()
+                return
+        super().mousePressEvent(event)
+
     def mouseDoubleClickEvent(self, event):
         if event.button() == Qt.LeftButton:
             self._canvas.start_edit_node_text(self._node)
@@ -165,6 +200,24 @@ class GraphicsNodeItem(QGraphicsItem):
 
     def contextMenuEvent(self, event):
         self._canvas.show_node_context_menu(self._node, event.screenPos())
+
+    def _is_on_collapse_button(self, pos: QPointF) -> bool:
+        if self._node.is_leaf:
+            return False
+        rect = self._node.bounding_rect
+        btn_size = 16
+        btn_x = rect.right() + btn_size + 10
+        btn_y = rect.center().y() - btn_size / 2
+        btn_rect = QRectF(btn_x, btn_y, btn_size, btn_size)
+        return btn_rect.contains(pos)
+
+    def _is_on_add_button(self, pos: QPointF) -> bool:
+        rect = self._node.bounding_rect
+        btn_size = 18
+        btn_x = rect.right() + 5
+        btn_y = rect.center().y() - btn_size / 2
+        btn_rect = QRectF(btn_x, btn_y, btn_size, btn_size)
+        return btn_rect.contains(pos)
 
 
 class GraphicsConnectionItem(QGraphicsItem):
@@ -494,7 +547,92 @@ class CanvasWidget(QGraphicsView):
         return [node for node in (self._document.get_all_nodes() if self._document else []) if node.is_selected]
 
     def start_edit_node_text(self, node: Node) -> None:
+        from PySide6.QtWidgets import QTextEdit
+        from PySide6.QtGui import QTextCursor
+
         self._editing_node = node
+
+        if node.id not in self._node_items:
+            return
+
+        item = self._node_items[node.id]
+        rect = node.bounding_rect
+        scene_rect = item.mapRectToScene(rect)
+
+        self._text_edit = QTextEdit()
+        self._text_edit.setPlainText(node.text)
+        self._text_edit.setFont(node.style.font)
+        self._text_edit.setAlignment(Qt.AlignCenter)
+        self._text_edit.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._text_edit.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._text_edit.setFrameStyle(QTextEdit.NoFrame)
+        self._text_edit.setStyleSheet(f"""
+            QTextEdit {{
+                background-color: rgba(255, 255, 255, 250);
+                border: 2px solid {node.style.border_color.name()};
+                border-radius: 8px;
+                padding: {node.style.padding}px;
+                color: {node.style.text_color.name()};
+            }}
+        """)
+
+        proxy = self._scene.addWidget(self._text_edit)
+        proxy.setPos(scene_rect.topLeft())
+        proxy.setMinimumSize(rect.size())
+        proxy.setZValue(1000)
+
+        self._text_edit.resize(rect.size().toSize())
+        self._text_edit.setFocus()
+        cursor = self._text_edit.textCursor()
+        cursor.select(QTextCursor.Document)
+        self._text_edit.setTextCursor(cursor)
+
+        self._old_text = node.text
+
+        self._text_edit.focusOutEvent = lambda e: self._finish_edit_node_text(node, self._text_edit.toPlainText())
+        self._text_edit.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if hasattr(self, '_text_edit') and obj == self._text_edit:
+            if event.type() == event.KeyPress:
+                if event.key() in (Qt.Key_Return, Qt.Key_Enter):
+                    if not event.modifiers() & Qt.ShiftModifier:
+                        if hasattr(self, '_editing_node') and self._editing_node:
+                            self._finish_edit_node_text(self._editing_node, self._text_edit.toPlainText())
+                        return True
+                elif event.key() == Qt.Key_Escape:
+                    if hasattr(self, '_editing_node') and self._editing_node:
+                        self._finish_edit_node_text(self._editing_node, self._old_text, save=False)
+                    return True
+        return super().eventFilter(obj, event)
+
+    def _finish_edit_node_text(self, node: Node, new_text: str, save: bool = True) -> None:
+        if not hasattr(self, '_text_edit') or self._text_edit is None:
+            return
+
+        try:
+            if save and new_text.strip() and new_text != self._old_text:
+                from core.undo_stack import ChangeNodeTextCommand
+                cmd = ChangeNodeTextCommand(node, self._old_text, new_text)
+                self._undo_stack.push(cmd)
+                node.text = new_text
+
+                width, height = GeometryHelper.calculate_node_size(
+                    new_text, node.style.font, node.style.padding
+                )
+                node.size = QRectF(0, 0, width, height)
+
+                if node.id in self._node_items:
+                    self._node_items[node.id].update()
+                    self._update_connections_for_node(node)
+
+                self._document.set_modified()
+        finally:
+            if hasattr(self, '_text_edit') and self._text_edit:
+                self._scene.removeItem(self._text_edit.graphicsProxyWidget())
+                self._text_edit.deleteLater()
+                self._text_edit = None
+            self._editing_node = None
 
     def on_node_position_changed(self, node: Node, new_pos: QPointF) -> None:
         if self._snap_to_grid:

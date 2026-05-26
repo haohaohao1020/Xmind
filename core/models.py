@@ -140,6 +140,19 @@ class Node:
         self._is_folded: bool = False
         self._layer_id: str = "default"
         self._html_content: str = ""
+        self._document: Optional['MindMapDocument'] = None
+
+    @property
+    def document(self) -> Optional['MindMapDocument']:
+        if self._document:
+            return self._document
+        if self._parent:
+            return self._parent.document
+        return None
+
+    @document.setter
+    def document(self, value: Optional['MindMapDocument']):
+        self._document = value
 
     @property
     def id(self) -> str:
@@ -591,6 +604,13 @@ class MindMapDocument:
 
     @root_node.setter
     def root_node(self, value: Optional[Node]):
+        def set_doc(n: Node, doc: 'MindMapDocument'):
+            n._document = doc
+            for child in n.children:
+                set_doc(child, doc)
+
+        if value:
+            set_doc(value, self)
         self._root_node = value
         self._is_modified = True
         self._updated_at = time.time()
@@ -714,6 +734,12 @@ class MindMapDocument:
         return None
 
     def add_node(self, node: Node) -> None:
+        def set_doc(n: Node, doc: 'MindMapDocument'):
+            n._document = doc
+            for child in n.children:
+                set_doc(child, doc)
+
+        set_doc(node, self)
         if not self._root_node:
             self._root_node = node
         else:

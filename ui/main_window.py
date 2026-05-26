@@ -482,12 +482,10 @@ class MainWindow(QMainWindow):
         parent = selected_nodes[0] if selected_nodes else document.root_node
 
         if parent:
-                text, ok = self._get_node_text("新节点")
-                if ok:
-                    new_node = Node(text)
-                    cmd = AddNodeCommand(document, parent, new_node)
-                    canvas.undo_stack.push(cmd)
-                    canvas.set_selected_node(new_node)
+            text, ok = self._get_node_text("新节点")
+            if ok:
+                new_node = canvas.add_node(parent, text=text)
+                if new_node:
                     canvas.start_edit_node(new_node)
                     self._set_status("已添加子节点")
 
@@ -508,11 +506,18 @@ class MainWindow(QMainWindow):
         if parent:
             text, ok = self._get_node_text("新节点")
             if ok:
+                from core.models import Node
+                from core.undo_stack import AddNodeCommand
                 new_node = Node(text)
+                position = canvas._get_default_child_position(parent, offset=1)
+                new_node.position = position
                 cmd = AddNodeCommand(document, parent, new_node)
                 canvas.undo_stack.push(cmd)
-                canvas.set_selected_node(new_node)
+                canvas._add_node_to_scene(new_node)
+                canvas.clear_selection()
+                canvas.select_node(new_node)
                 canvas.start_edit_node(new_node)
+                canvas.document_changed.emit()
                 self._set_status("已添加兄弟节点")
 
     def _get_node_text(self, default: str = "") -> tuple:
@@ -626,6 +631,7 @@ class MainWindow(QMainWindow):
         document = self._get_current_document()
         if canvas and document:
             canvas.update_node_item(node)
+            canvas.refresh_from_document()
             document.is_modified = True
             self.tab_widget.update_tab_title(document)
             self.sidebar.refresh()
