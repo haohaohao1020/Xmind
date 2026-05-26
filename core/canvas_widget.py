@@ -4,7 +4,7 @@
 from enum import Enum, auto
 from typing import Optional, List, Dict, Set
 from PySide6.QtWidgets import QGraphicsView, QGraphicsScene, QGraphicsItem, QMenu
-from PySide6.QtCore import Qt, QPointF, QRectF, QSizeF, Signal, QTimer
+from PySide6.QtCore import Qt, QPointF, QRectF, QSizeF, Signal, QTimer, QEvent
 from PySide6.QtGui import (
     QPainter, QColor, QPen, QBrush, QFont, QPainterPath,
     QPolygonF, QTransform, QImage, QPixmap, QAction, QKeySequence
@@ -491,6 +491,12 @@ class CanvasWidget(QGraphicsView):
                 width, height = GeometryHelper.calculate_node_size(text, node.style.font, node.style.padding)
                 node.size = QRectF(0, 0, width, height)
 
+                existing_conn = self._document.get_connection(parent.id, node.id)
+                if not existing_conn:
+                    conn = Connection(parent, node)
+                    self._document.add_connection(conn)
+                    self._add_connection_to_scene(conn)
+
         if self._undo_stack:
             self._undo_stack.push(AddNodeCommand(self._document, parent, node))
 
@@ -594,9 +600,9 @@ class CanvasWidget(QGraphicsView):
 
     def eventFilter(self, obj, event):
         if hasattr(self, '_text_edit') and obj == self._text_edit:
-            if event.type() == event.KeyPress:
+            if event.type() == QEvent.Type.KeyPress:
                 if event.key() in (Qt.Key_Return, Qt.Key_Enter):
-                    if not event.modifiers() & Qt.ShiftModifier:
+                    if not (event.modifiers() & Qt.ShiftModifier):
                         if hasattr(self, '_editing_node') and self._editing_node:
                             self._finish_edit_node_text(self._editing_node, self._text_edit.toPlainText())
                         return True
@@ -699,7 +705,7 @@ class CanvasWidget(QGraphicsView):
     def mousePressEvent(self, event):
         scene_pos = self.mapToScene(event.pos())
 
-        if event.button() == Qt.MiddleButton or (event.button() == Qt.LeftButton and event.modifiers() & Qt.SpaceModifier):
+        if event.button() == Qt.MiddleButton or (event.button() == Qt.LeftButton and event.modifiers() & Qt.AltModifier):
             self._is_panning = True
             self._pan_start = event.position()
             self.setCursor(Qt.ClosedHandCursor)

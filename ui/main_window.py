@@ -506,19 +506,12 @@ class MainWindow(QMainWindow):
         if parent:
             text, ok = self._get_node_text("新节点")
             if ok:
-                from core.models import Node
-                from core.undo_stack import AddNodeCommand
-                new_node = Node(text)
-                position = canvas._get_default_child_position(parent, offset=1)
-                new_node.position = position
-                cmd = AddNodeCommand(document, parent, new_node)
-                canvas.undo_stack.push(cmd)
-                canvas._add_node_to_scene(new_node)
-                canvas.clear_selection()
-                canvas.select_node(new_node)
-                canvas.start_edit_node(new_node)
-                canvas.document_changed.emit()
-                self._set_status("已添加兄弟节点")
+                idx = parent.children.index(sibling)
+                position = canvas._get_default_child_position(parent, idx + 1)
+                new_node = canvas.add_node(parent, position=position, text=text)
+                if new_node:
+                    canvas.start_edit_node(new_node)
+                    self._set_status("已添加兄弟节点")
 
     def _get_node_text(self, default: str = "") -> tuple:
         from PySide6.QtWidgets import QInputDialog

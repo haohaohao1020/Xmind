@@ -393,11 +393,28 @@ class Connection:
         self._target_id: str = target_id
         self._style: ConnectionStyleData = ConnectionStyleData()
         self._control_points: List[QPointF] = []
+        self._document: Optional['MindMapDocument'] = None
 
-        if source:
-            self._source_id = source.id
-        if target:
-            self._target_id = target.id
+        if source is not None:
+            if isinstance(source, str):
+                self._source_id = source
+                self._source = None
+            else:
+                self._source_id = source.id
+        if target is not None:
+            if isinstance(target, str):
+                self._target_id = target
+                self._target = None
+            else:
+                self._target_id = target.id
+
+    @property
+    def document(self) -> Optional['MindMapDocument']:
+        return self._document
+
+    @document.setter
+    def document(self, value: Optional['MindMapDocument']):
+        self._document = value
 
     @property
     def id(self) -> str:
@@ -405,6 +422,8 @@ class Connection:
 
     @property
     def source(self) -> Node:
+        if self._source is None and self._document:
+            self._source = self._document.find_node_by_id(self._source_id)
         return self._source
 
     @source.setter
@@ -415,6 +434,8 @@ class Connection:
 
     @property
     def target(self) -> Node:
+        if self._target is None and self._document:
+            self._target = self._document.find_node_by_id(self._target_id)
         return self._target
 
     @target.setter
@@ -750,16 +771,31 @@ class MindMapDocument:
     def add_connection(self, *args) -> Connection:
         if len(args) == 1 and isinstance(args[0], Connection):
             connection = args[0]
+            connection.document = self
             self._connections.append(connection)
             self._is_modified = True
             return connection
         elif len(args) == 2:
             source, target = args
             conn = Connection(source, target)
+            conn.document = self
             self._connections.append(conn)
             self._is_modified = True
             return conn
         raise ValueError("Invalid arguments for add_connection")
+
+    def find_node_by_id(self, node_id: str) -> Optional[Node]:
+        if not self._root_node:
+            return None
+        def search(node: Node) -> Optional[Node]:
+            if node.id == node_id:
+                return node
+            for child in node.children:
+                found = search(child)
+                if found:
+                    return found
+            return None
+        return search(self._root_node)
 
     def get_connection(self, source_id: str, target_id: str) -> Optional['Connection']:
         for conn in self._connections:
