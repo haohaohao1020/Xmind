@@ -17,6 +17,7 @@ from core.models import Node, NodeShape, ConnectionStyle, ArrowStyle, Priority
 
 class PropertiesPanel(QWidget):
     node_changed = Signal(object)
+    connection_changed = Signal(object)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -691,7 +692,7 @@ class PropertiesPanel(QWidget):
         style = self._current_connection.style
         style.style = self.connection_style_combo.itemData(index)
         self._current_connection.style = style
-        self.node_changed.emit(self._node)
+        self.connection_changed.emit(self._current_connection)
 
     def _choose_connection_color(self):
         if not self._current_connection:
@@ -702,7 +703,7 @@ class PropertiesPanel(QWidget):
             style.line_color = color
             self._current_connection.style = style
             self._update_color_button(self.connection_color_btn, color)
-            self.node_changed.emit(self._node)
+            self.connection_changed.emit(self._current_connection)
 
     def _on_connection_width_changed(self, value: float):
         if self._updating or not self._current_connection:
@@ -710,7 +711,7 @@ class PropertiesPanel(QWidget):
         style = self._current_connection.style
         style.line_width = value
         self._current_connection.style = style
-        self.node_changed.emit(self._node)
+        self.connection_changed.emit(self._current_connection)
 
     def _on_curvature_changed(self, value: int):
         if self._updating or not self._current_connection:
@@ -718,7 +719,7 @@ class PropertiesPanel(QWidget):
         style = self._current_connection.style
         style.curvature = value / 100.0
         self._current_connection.style = style
-        self.node_changed.emit(self._node)
+        self.connection_changed.emit(self._current_connection)
 
     def _on_start_arrow_changed(self, index: int):
         if self._updating or not self._current_connection:
@@ -726,7 +727,7 @@ class PropertiesPanel(QWidget):
         style = self._current_connection.style
         style.start_arrow = self.start_arrow_combo.itemData(index)
         self._current_connection.style = style
-        self.node_changed.emit(self._node)
+        self.connection_changed.emit(self._current_connection)
 
     def _on_end_arrow_changed(self, index: int):
         if self._updating or not self._current_connection:
@@ -734,7 +735,7 @@ class PropertiesPanel(QWidget):
         style = self._current_connection.style
         style.end_arrow = self.end_arrow_combo.itemData(index)
         self._current_connection.style = style
-        self.node_changed.emit(self._node)
+        self.connection_changed.emit(self._current_connection)
 
     def apply_style_to_selected(self, nodes: List[Node]):
         if not self._node or not nodes:

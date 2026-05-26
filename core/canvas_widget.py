@@ -43,7 +43,7 @@ class GraphicsNodeItem(QGraphicsItem):
             QGraphicsItem.ItemSendsGeometryChanges
         )
         self.setAcceptHoverEvents(True)
-        self._update_position()
+        self.setPos(node.position)
         self._old_pos = node.position
 
     @property
@@ -51,9 +51,10 @@ class GraphicsNodeItem(QGraphicsItem):
         return self._node
 
     def boundingRect(self) -> QRectF:
-        rect = self._node.bounding_rect
-        style = self._node.style
+        size = self._node.size
         extra_right = 50
+        style = self._node.style
+        rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height())
         if style.shadow_enabled:
             rect = rect.adjusted(
                 0, 0,
@@ -65,14 +66,52 @@ class GraphicsNodeItem(QGraphicsItem):
         return rect
 
     def shape(self) -> QPainterPath:
-        return self._node.get_shape_path()
+        size = self._node.size
+        rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height())
+        path = QPainterPath()
+        shape = self._node.style.shape
+
+        if shape == NodeShape.RECTANGLE:
+            path.addRect(rect)
+        elif shape == NodeShape.ROUNDED_RECTANGLE:
+            path.addRoundedRect(rect, self._node.style.corner_radius, self._node.style.corner_radius)
+        elif shape == NodeShape.ELLIPSE:
+            path.addEllipse(rect)
+        elif shape == NodeShape.DIAMOND:
+            path.moveTo(0, -size.height() / 2)
+            path.lineTo(size.width() / 2, 0)
+            path.lineTo(0, size.height() / 2)
+            path.lineTo(-size.width() / 2, 0)
+            path.closeSubpath()
+        elif shape == NodeShape.PARALLELOGRAM:
+            offset = size.width() * 0.15
+            path.moveTo(-size.width() / 2 + offset, -size.height() / 2)
+            path.lineTo(size.width() / 2, -size.height() / 2)
+            path.lineTo(size.width() / 2 - offset, size.height() / 2)
+            path.lineTo(-size.width() / 2, size.height() / 2)
+            path.closeSubpath()
+        elif shape == NodeShape.HEXAGON:
+            w, h = size.width(), size.height()
+            offset = w * 0.25
+            path.moveTo(-w / 2 + offset, -h / 2)
+            path.lineTo(w / 2 - offset, -h / 2)
+            path.lineTo(w / 2, 0)
+            path.lineTo(w / 2 - offset, h / 2)
+            path.lineTo(-w / 2 + offset, h / 2)
+            path.lineTo(-w / 2, 0)
+            path.closeSubpath()
+        else:
+            path.addRoundedRect(rect, self._node.style.corner_radius, self._node.style.corner_radius)
+        return path
 
     def paint(self, painter: QPainter, option, widget=None):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setRenderHint(QPainter.TextAntialiasing)
 
         style = self._node.style
-        path = self._node.get_shape_path()
+        size = self._node.size
+        rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height())
+        path = self.shape()
 
         if style.shadow_enabled:
             shadow_color = QColor(style.shadow_color)
@@ -84,7 +123,7 @@ class GraphicsNodeItem(QGraphicsItem):
 
         if style.gradient_enabled:
             from PySide6.QtGui import QLinearGradient
-            gradient = QLinearGradient(self.boundingRect().topLeft(), self.boundingRect().bottomRight())
+            gradient = QLinearGradient(rect.topLeft(), rect.bottomRight())
             gradient.setColorAt(0.0, style.background_color)
             gradient.setColorAt(1.0, style.gradient_color)
             painter.fillPath(path, QBrush(gradient))
@@ -102,7 +141,6 @@ class GraphicsNodeItem(QGraphicsItem):
         painter.setPen(QPen(style.text_color))
         painter.setFont(style.font)
 
-        rect = self._node.bounding_rect
         text_rect = rect.adjusted(style.padding, style.padding, -style.padding, -style.padding)
 
         if self._node.metadata.emoji:
@@ -112,16 +150,15 @@ class GraphicsNodeItem(QGraphicsItem):
 
         painter.drawText(text_rect, Qt.AlignCenter | Qt.TextWordWrap, text)
 
-        self._draw_add_button(painter)
+        self._draw_add_button(painter, rect)
 
         if not self._node.is_leaf:
-            self._draw_collapse_button(painter)
+            self._draw_collapse_button(painter, rect)
 
         if self._node.metadata.completed:
-            self._draw_completed_marker(painter)
+            self._draw_completed_marker(painter, rect)
 
-    def _draw_add_button(self, painter: QPainter):
-        rect = self._node.bounding_rect
+    def _draw_add_button(self, painter: QPainter, rect: QRectF):
         btn_size = 18
         btn_x = rect.right() + 5
         btn_y = rect.center().y() - btn_size / 2
@@ -138,8 +175,7 @@ class GraphicsNodeItem(QGraphicsItem):
         painter.drawLine(center_x, center_y - 5, center_x, center_y + 5)
         painter.restore()
 
-    def _draw_collapse_button(self, painter: QPainter):
-        rect = self._node.bounding_rect
+    def _draw_collapse_button(self, painter: QPainter, rect: QRectF):
         btn_size = 16
         btn_x = rect.right() + btn_size + 10
         btn_y = rect.center().y() - btn_size / 2
@@ -157,8 +193,7 @@ class GraphicsNodeItem(QGraphicsItem):
             painter.drawLine(center_x, center_y - 4, center_x, center_y + 4)
         painter.restore()
 
-    def _draw_completed_marker(self, painter: QPainter):
-        rect = self._node.bounding_rect
+    def _draw_completed_marker(self, painter: QPainter, rect: QRectF):
         marker_size = 20
         painter.save()
         painter.setBrush(QBrush(QColor(80, 200, 120)))
@@ -170,9 +205,6 @@ class GraphicsNodeItem(QGraphicsItem):
         painter.drawLine(x + 5, y + 10, x + 8, y + 13)
         painter.drawLine(x + 8, y + 13, x + 15, y + 6)
         painter.restore()
-
-    def _update_position(self):
-        self.setPos(self._node.position)
 
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionHasChanged:
@@ -204,18 +236,18 @@ class GraphicsNodeItem(QGraphicsItem):
     def _is_on_collapse_button(self, pos: QPointF) -> bool:
         if self._node.is_leaf:
             return False
-        rect = self._node.bounding_rect
+        size = self._node.size
         btn_size = 16
-        btn_x = rect.right() + btn_size + 10
-        btn_y = rect.center().y() - btn_size / 2
+        btn_x = size.width() / 2 + btn_size + 10
+        btn_y = -btn_size / 2
         btn_rect = QRectF(btn_x, btn_y, btn_size, btn_size)
         return btn_rect.contains(pos)
 
     def _is_on_add_button(self, pos: QPointF) -> bool:
-        rect = self._node.bounding_rect
+        size = self._node.size
         btn_size = 18
-        btn_x = rect.right() + 5
-        btn_y = rect.center().y() - btn_size / 2
+        btn_x = size.width() / 2 + 5
+        btn_y = -btn_size / 2
         btn_rect = QRectF(btn_x, btn_y, btn_size, btn_size)
         return btn_rect.contains(pos)
 
@@ -234,8 +266,12 @@ class GraphicsConnectionItem(QGraphicsItem):
         return self._connection
 
     def boundingRect(self) -> QRectF:
-        src_rect = self._connection.source.bounding_rect
-        tgt_rect = self._connection.target.bounding_rect
+        src = self._connection.source
+        tgt = self._connection.target
+        if not src or not tgt:
+            return QRectF(0, 0, 100, 100)
+        src_rect = src.bounding_rect
+        tgt_rect = tgt.bounding_rect
         rect = src_rect.united(tgt_rect)
         return rect.adjusted(-20, -20, 20, 20)
 
@@ -245,8 +281,11 @@ class GraphicsConnectionItem(QGraphicsItem):
     def paint(self, painter: QPainter, option, widget=None):
         painter.setRenderHint(QPainter.Antialiasing)
 
-        style = self._connection.style
         path = self._connection.get_path()
+        if path.isEmpty():
+            return
+
+        style = self._connection.style
 
         pen = QPen(style.line_color, style.line_width)
         if style.style == ConnectionStyle.DASHED:
@@ -562,8 +601,9 @@ class CanvasWidget(QGraphicsView):
             return
 
         item = self._node_items[node.id]
-        rect = node.bounding_rect
-        scene_rect = item.mapRectToScene(rect)
+        size = node.size
+        local_rect = QRectF(-size.width() / 2, -size.height() / 2, size.width(), size.height())
+        scene_rect = item.mapRectToScene(local_rect)
 
         self._text_edit = QTextEdit()
         self._text_edit.setPlainText(node.text)
@@ -584,10 +624,10 @@ class CanvasWidget(QGraphicsView):
 
         proxy = self._scene.addWidget(self._text_edit)
         proxy.setPos(scene_rect.topLeft())
-        proxy.setMinimumSize(rect.size())
+        proxy.setMinimumSize(local_rect.size())
         proxy.setZValue(1000)
 
-        self._text_edit.resize(rect.size().toSize())
+        self._text_edit.resize(local_rect.size().toSize())
         self._text_edit.setFocus()
         cursor = self._text_edit.textCursor()
         cursor.select(QTextCursor.Document)
@@ -750,7 +790,7 @@ class CanvasWidget(QGraphicsView):
         if self._is_selecting:
             scene_pos = self.mapToScene(event.pos())
             rect = QRectF(self._selection_rect_start, scene_pos).normalized()
-            self._scene.setSelectionArea(rect, Qt.IntersectsItemShape)
+            self._scene.setSelectionArea(rect, Qt.ItemSelectionMode.IntersectsItemShape)
             for item in self._node_items.values():
                 item.node.is_selected = item.isSelected()
             event.accept()
@@ -867,15 +907,7 @@ class CanvasWidget(QGraphicsView):
                 painter.drawLine(rect.left(), y, rect.right(), y)
 
     def drawForeground(self, painter: QPainter, rect: QRectF):
-        if self._show_guides and self._moving_nodes:
-            painter.setPen(QPen(QColor(255, 100, 100, 180), 1, Qt.DashLine))
-
-            for node in self._moving_nodes:
-                center_x = node.position.x()
-                center_y = node.position.y()
-
-                painter.drawLine(center_x, rect.top(), center_x, rect.bottom())
-                painter.drawLine(rect.left(), center_y, rect.right(), center_y)
+        pass
 
     def _rebuild_scene(self) -> None:
         self._scene.clear()

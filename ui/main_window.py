@@ -194,6 +194,7 @@ class MainWindow(QMainWindow):
         self.sidebar.search_triggered.connect(self._on_search)
 
         self.properties_panel.node_changed.connect(self._on_node_changed)
+        self.properties_panel.connection_changed.connect(self._on_connection_changed)
 
         self.tab_widget.document_switched.connect(self._on_document_switched)
         self.tab_widget.document_closed.connect(self._on_document_closed)
@@ -328,23 +329,33 @@ class MainWindow(QMainWindow):
         if not document or not canvas:
             return
 
-        dialog = ExportDialog(document, canvas, self)
+        dialog = ExportDialog(document, self)
         if dialog.exec():
             self._set_status(f"已导出到: {dialog.export_path}")
 
     def _close_current_tab(self):
         self.tab_widget.close_current_tab()
 
+    def _update_undo_redo_states(self):
+        canvas = self._get_current_canvas()
+        if canvas:
+            self.toolbar.set_undo_enabled(canvas.undo_stack.can_undo())
+            self.toolbar.set_redo_enabled(canvas.undo_stack.can_redo())
+
     def _undo(self):
         canvas = self._get_current_canvas()
         if canvas and canvas.undo_stack.can_undo():
             canvas.undo_stack.undo()
+            canvas.refresh_from_document()
+            self._update_undo_redo_states()
             self._set_status("已撤销")
 
     def _redo(self):
         canvas = self._get_current_canvas()
         if canvas and canvas.undo_stack.can_redo():
             canvas.undo_stack.redo()
+            canvas.refresh_from_document()
+            self._update_undo_redo_states()
             self._set_status("已重做")
 
     def _cut(self):
@@ -371,20 +382,9 @@ class MainWindow(QMainWindow):
         target_parent = selected_nodes[0] if selected_nodes else document.root_node
 
         for node in self._clipboard:
-            new_node = Node(node.text)
-            new_node.style = node.style.clone()
-            new_node.metadata = node.metadata.clone()
-            new_node.position = QPointF(node.position.x() + 50, node.position.y() + 50)
+            canvas.add_node(target_parent, text=node.text)
 
-            if target_parent:
-                target_parent.add_child(new_node)
-            else:
-                document.add_node(new_node)
-
-            canvas.add_node_item(new_node)
-
-        document.is_modified = True
-        self.tab_widget.update_tab_title(document)
+        self._update_undo_redo_states()
         self._set_status(f"已粘贴 {len(self._clipboard)} 个节点")
 
     def _delete(self):
@@ -401,14 +401,11 @@ class MainWindow(QMainWindow):
             QMessageBox.warning(self, "无法删除", "不能删除根节点")
             return
 
-        from core.undo_stack import MacroCommand
-        macro = MacroCommand("删除节点")
         for node in selected_nodes:
             if node != document.root_node:
-                macro.add(RemoveNodeCommand(document, node))
+                canvas.remove_node(node)
 
-        canvas.undo_stack.push(macro)
-        canvas.update_scene()
+        self._update_undo_redo_states()
         self._set_status(f"已删除 {len(selected_nodes)} 个节点")
 
     def _select_all(self):
@@ -628,6 +625,14 @@ class MainWindow(QMainWindow):
             document.is_modified = True
             self.tab_widget.update_tab_title(document)
             self.sidebar.refresh()
+
+    def _on_connection_changed(self, connection):
+        canvas = self._get_current_canvas()
+        document = self._get_current_document()
+        if canvas and document:
+            canvas._update_connection(connection)
+            document.is_modified = True
+            self.tab_widget.update_tab_title(document)
 
     def _on_node_double_clicked(self, node: Node):
         canvas = self._get_current_canvas()

@@ -473,8 +473,22 @@ class Connection:
 
     def get_path(self) -> QPainterPath:
         path = QPainterPath()
-        src_pos = self._source.position
-        tgt_pos = self._target.position
+        src = self.source
+        tgt = self.target
+        if not src or not tgt:
+            return path
+
+        src_rect = src.bounding_rect
+        tgt_rect = tgt.bounding_rect
+        src_pos = src.position
+        tgt_pos = tgt.position
+
+        if src_pos.x() < tgt_pos.x():
+            src_pos = QPointF(src_rect.right(), src_rect.center().y())
+            tgt_pos = QPointF(tgt_rect.left(), tgt_rect.center().y())
+        else:
+            src_pos = QPointF(src_rect.left(), src_rect.center().y())
+            tgt_pos = QPointF(tgt_rect.right(), tgt_rect.center().y())
 
         style = self._style.style
         if style == ConnectionStyle.STRAIGHT or style == ConnectionStyle.DASHED or style == ConnectionStyle.DOTTED:
@@ -487,14 +501,14 @@ class Connection:
             path.moveTo(src_pos)
             if self._control_points:
                 path.cubicTo(
-                    self._control_points[0] if len(self._control_points) > 0 else self._get_control_point(0.3),
-                    self._control_points[1] if len(self._control_points) > 1 else self._get_control_point(0.7),
+                    self._control_points[0] if len(self._control_points) > 0 else self._get_control_point(0.3, src_pos, tgt_pos),
+                    self._control_points[1] if len(self._control_points) > 1 else self._get_control_point(0.7, src_pos, tgt_pos),
                     tgt_pos
                 )
             else:
                 path.cubicTo(
-                    self._get_control_point(0.3),
-                    self._get_control_point(0.7),
+                    self._get_control_point(0.3, src_pos, tgt_pos),
+                    self._get_control_point(0.7, src_pos, tgt_pos),
                     tgt_pos
                 )
         elif style == ConnectionStyle.ORTHOGONAL:
@@ -506,9 +520,20 @@ class Connection:
 
         return path
 
-    def _get_control_point(self, t: float) -> QPointF:
-        src_pos = self._source.position
-        tgt_pos = self._target.position
+    def _get_control_point(self, t: float, src_pos: QPointF = None, tgt_pos: QPointF = None) -> QPointF:
+        if src_pos is None:
+            src = self.source
+            if src:
+                src_pos = src.position
+            else:
+                return QPointF(0, 0)
+        if tgt_pos is None:
+            tgt = self.target
+            if tgt:
+                tgt_pos = tgt.position
+            else:
+                return QPointF(0, 0)
+
         dx = tgt_pos.x() - src_pos.x()
         dy = tgt_pos.y() - src_pos.y()
         dist = (dx ** 2 + dy ** 2) ** 0.5
